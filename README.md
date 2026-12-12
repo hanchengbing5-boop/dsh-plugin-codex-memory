@@ -6,14 +6,16 @@ DeepSeek Harness 的本地跨会话记忆。新对话先获得短摘要，遇到
 
 ## 安装与启用
 
-**桌面版**打开「插件 → 添加插件」，选择本地安装包，填写 dsh-plugin-codex-memory-0.2.0.tgz 的绝对路径。安装后启用插件并新开会话。桌面版带有指定版本的运行时。先前安装在系统 PATH 上的 dsh 可能是另一版本。
+[下载 0.2.1 安装包](https://github.com/hanchengbing5-boop/dsh-plugin-codex-memory/releases/download/v0.2.1/dsh-plugin-codex-memory-0.2.1.tgz) · [MIT 许可证](LICENSE)
+
+**桌面版**打开「插件 → 添加插件」，选择本地安装包，填写 dsh-plugin-codex-memory-0.2.1.tgz 的绝对路径。安装后启用插件并新开会话。桌面版带有指定版本的运行时。先前安装在系统 PATH 上的 dsh 可能是另一版本。
 
 **命令行或 Web**使用版本匹配的 dsh，把下面示例中的路径替换成安装包所在路径。
 
 ~~~powershell
 $DshCli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
 & $DshCli --version
-& $DshCli plugin --profile web add 'C:\path\dsh-plugin-codex-memory-0.2.0.tgz'
+& $DshCli plugin --profile web add 'C:\path\dsh-plugin-codex-memory-0.2.1.tgz'
 & $DshCli plugin --profile web list --depth 0
 & $DshCli --profile web --dump-config | Select-String 'codex-memory'
 ~~~
@@ -82,7 +84,7 @@ Profile 覆盖位于 DSH_HOME/profiles/<profile>/cordis.patch.yml。未设置 DS
 - **摘要**包含固定的四节。插件按节确定性裁剪，优先保留各节关键条目，再按顺序补充，超限附提示。默认 2500 是全局和项目合并后的估算预算，包含注入标签和指引。使用保守的字符与 CJK 权重，实际账单以供应商计量为准。人工编辑的摘要也会在读取时应用这一预算。
 - **第一阶段**从游标起按顺序分批收集已结束回合。略去系统事件、非用户输入、推理片段及本插件的检索回声。长工具输出脱敏后保留头尾。模型产出的复盘、证据和待整理条目写入 Markdown，候选技能只作为可读草稿保存。both 模式下，项目复盘保存在本项目中，全局仅收录模型标为明确跨项目的高置信偏好。scope 设为 global 时，所有来源都会归入全局。
 - **第二阶段**从 0.2.0 起采用增量整合。每批最多 48 条，按约 19000 个估算 token 切分原始材料。模型只接收本批、摘要、标题及最多 24 条相关旧记录（正文与标题预算约 5000 个估算 token）。它返回分组、去重或纠正建议和短摘要。本地代码生成单行 Markdown、多来源引用、日期、置信度和索引。
-- **保护旧记录**只接受有 Supersedes 证据且能对应到旧内容或指纹的替换。重复判定需正文相同。无法核实的替换或去重建议保留原记录，并另存新笔记原文。只有明确处理的原始 ID 才出队，模型漏掉的条目和来源不可读的笔记留在队列中。每批在 .archive 下生成同名的 Markdown 原文和 JSON 凭据，记录原始 ID 与结果指纹，支持逐条复核。保留 0.1.x 的文档格式、游标和 Git 历史，旧版无凭据的归档无需迁移。
+- **保护旧记录**只接受有 Supersedes 证据且能对应到旧内容或指纹的替换。0.2.1 支持对常见中文礼貌用语、回答方式和句末标点做归一化，再核对完整规则。涉及明确纠正的条目单独处理。无法核实的替换或去重建议保留原记录，并另存新笔记原文。只有明确处理的原始 ID 才出队，模型漏掉的条目和来源不可读的笔记留在队列中。每批在 .archive 下生成同名的 Markdown 原文和 JSON 凭据，记录原始 ID 与结果指纹，支持逐条复核。保留 0.1.x 的文档格式、游标和 Git 历史，旧版无凭据的归档无需迁移。
 - **预算与重试**手册读写上限统一为 4 MiB，摘要为 48 KiB。触及模型输出上限时下次批量减半，单条仍超限或同批连续三次非暂时性失败后暂停。网络超时等暂时性故障使用退避重试。用 /codex-memory status 查看暂停原因，检查对应文件后用 /codex-memory consolidate 手动重试。成功出队后解除暂停，队列处理完后恢复正常批量。大文件升级后请使用 0.2.0 或更高版本继续处理。
 - **提交与恢复**在短持锁区间重读游标与已有文件，模型请求在锁外等待。使用带心跳的文件锁、同目录临时文件和可重放的提交日志。提交途中退出后，下次打开会重放已准备的内容。后台失败使用指数退避，pending 原文可审阅。后台可处理当前宿主已打开或恢复的会话，不会启动批量扫历史聊天。
 - **隔离与脱敏**工作区按 DSH 会话头的根目录绝对路径区分，Windows 忽略大小写。模型检索仅访问本会话可见的全局和当前项目 Markdown。拒绝绝对路径、越界和存储目录中的链接。后台按模式掩码常见密钥、Bearer、JWT、私钥和连接串密码。自定义格式可在配置中补充。选用远程模型时，脱敏后的萃取素材、整合输入和召回摘要会发往对应模型。

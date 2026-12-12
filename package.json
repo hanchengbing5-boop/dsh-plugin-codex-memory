@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-codex-memory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Local, scoped two-stage memory for DeepSeek Harness",
@@ -47,5 +47,17 @@
     "@types/proper-lockfile": "^4.1.4",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
-  }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanchengbing5-boop/dsh-plugin-codex-memory.git"
+  },
+  "homepage": "https://github.com/hanchengbing5-boop/dsh-plugin-codex-memory#readme",
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "memory",
+    "markdown"
+  ]
 }

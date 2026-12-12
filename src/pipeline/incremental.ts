@@ -53,6 +53,24 @@ function terms(value: string) {
   return new Set(tokenize(value).filter(term => term.length > 1))
 }
 
+// Keep identifiers, paths, operators and word order intact. A shared topic alone
+// never proves that two instructions have the same meaning.
+function wording(text: string): string {
+  const value = text.trim().replace(/。$/, '')
+  if (!/^[\p{Script=Han}，、 ]+$/u.test(value)) return value
+  return value.replace(/^请(?=默认|使用|用|采用)/, '')
+    .replace(/(?:使用|采用)(?=中文|英文|简体中文|繁体中文)/g, '用')
+    .replace(/(?:回复|作答)$/u, '回答')
+    .replace(/时请/g, '时')
+    .replace(/(?:的时候|之时)/g, '时')
+}
+
+function sameRule(left: string, right: string): boolean {
+  if (left === right) return true
+  const normalized = wording(left)
+  return normalized !== '' && normalized === wording(right)
+}
+
 function relevant(memory: string, query: string, redact: Redact) {
   const wanted = terms(query)
   const lines = memory.split(/\r?\n/)
@@ -105,7 +123,7 @@ export function prepareBatch(batch: readonly RawBlock[], memory: string, summary
     }]
   })
   if (!notes.length) throw new Error('Pending notes lack readable source rollouts or valid metadata.')
-  const { candidates, topics } = relevant(memory, notes.map(note => note.text).join('\n'), redact)
+  const { candidates, topics } = relevant(memory, notes.map(note => [note.text, note.supersedes].join(' ')).join('\n'), redact)
   const payload = JSON.stringify({
     topics, summaryMaxTokens: budget,
     previousSummary: limitSummary(redact(stripInjected(summary)), budget),
@@ -155,7 +173,7 @@ export function materialize(raw: unknown, prepared: ReturnType<typeof prepareBat
     if ('duplicateOf' in group) {
       const target = candidates[group.duplicateOf - 1]
       // Model refs may confuse two numeric namespaces. Never lose evidence on that account.
-      const same = target && !replaced.has(group.duplicateOf) && inputs.every(note => note.text === target.text)
+      const same = target && !replaced.has(group.duplicateOf) && inputs.every(note => !note.correction && sameRule(note.text, target.text))
       if (same) {
         receipts.push({ rawIds, duplicateOf: target.id })
       } else {
@@ -175,8 +193,7 @@ export function materialize(raw: unknown, prepared: ReturnType<typeof prepareBat
       const correction = inputs.find(note => {
         if (!target || !note.supersedes) return false
         const reference = redact(stripInjected(note.supersedes)).trim()
-        return reference === target.id || reference === target.text ||
-          (reference.length >= 12 && target.text.includes(reference))
+        return reference === target.id || sameRule(reference, target.text)
       })
       // An unresolved correction must not overwrite an unrelated earlier note.
       if (!target || !correction || edited.has(group.replace)) {

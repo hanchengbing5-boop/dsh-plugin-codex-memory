@@ -148,3 +148,33 @@ test('temporary network errors retain backoff without permanently pausing a batc
   assert.ok(status.retryAt > Date.now())
   assert.equal(parseQueue(base.files.read(queuePath)).length, 3)
 })
+
+test('matches Chinese phrasing but preserves polarity, quantities, paths and corrections', () => {
+  function decide(before: string, after: string, supersedes?: string) {
+    const memory = old.replace('Build old project', before)
+    const block = note(1, after, Boolean(supersedes))
+    if (supersedes) block.body = block.body.replace('Supersedes: Build old project', 'Supersedes: ' + supersedes)
+    const prepared = prepareBatch([block], memory, '', 2500, redact, () => true)
+    assert.equal(prepared.candidates.length, 1)
+    return materialize({ groups: [{ ids: [1], duplicateOf: 1 }], hot }, prepared, memory, redact).receipts[0]!
+  }
+  assert.ok(decide('默认使用中文回答', '请默认用中文回复。').duplicateOf)
+  for (const [before, after] of [
+    ['默认使用中文回答', '默认不用中文回答'],
+    ['项目导出时保留 10 份', '项目导出时保留 11 份'],
+    ['项目导出到 /data/A', '项目导出到 /data/a'],
+    ['从甲复制到乙', '从乙复制到甲'],
+  ] as const) assert.ok(decide(before, after).preserved)
+  assert.ok(decide('默认用中文回答', '默认用中文回答', '默认用中文回答').preserved)
+})
+
+test('a Chinese correction can name the entire old rule in different words', () => {
+  const memory = old.replace('Build old project', '处理本项目问题的时候默认使用中文回答')
+  const block = note(1, '处理本项目问题时默认用英文回答', true)
+  block.body = block.body.replace('Supersedes: Build old project', 'Supersedes: 处理本项目问题时默认用中文回复')
+  const prepared = prepareBatch([block], memory, '', 2500, redact, () => true)
+  const group = { ids: [1], replace: 1, text: '处理本项目问题时默认用英文回答', reason: '用户已明确要求切换本项目回答语言' }
+  const result = materialize({ groups: [group], hot }, prepared, memory, redact)
+  assert.equal(result.candidate.retired.length, 1)
+  assert.match(result.candidate.memory, /用英文回答/)
+})
