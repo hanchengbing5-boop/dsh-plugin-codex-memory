@@ -1,0 +1,4 @@
+- insert:
+    - id: codex-memory
+      name: dsh-plugin-codex-memory
+      config: {}
