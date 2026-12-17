@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": [
+      "ES2023",
+      "DOM"
+    ],
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": [],
+    "rootDir": "src/client",
+    "outDir": "dist/.client-tmp",
+    "declaration": false,
+    "noEmit": false
+  },
+  "include": [
+    "src/client/**/*.ts"
+  ]
+}

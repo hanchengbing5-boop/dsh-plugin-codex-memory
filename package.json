@@ -1,21 +1,25 @@
 {
   "name": "dsh-plugin-codex-memory",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Local, scoped two-stage memory for DeepSeek Harness",
   "main": "./dist/index.js",
   "exports": {
     ".": "./dist/index.js",
+    "./client": "./dist/client.js",
     "./package.json": "./package.json"
   },
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.2-rc.5"
+    "dsh": "^0.2.2-rc.5 || ^0.3.0-rc.1"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
     }
   },
   "files": [
@@ -24,8 +28,9 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json && npm run build:client",
+    "build:client": "tsc -p tsconfig.client.json && node scripts/build-client.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "test:runtime": "node tests/dsh-runtime.mjs"
   },

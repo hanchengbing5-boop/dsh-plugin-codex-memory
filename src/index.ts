@@ -11,6 +11,7 @@ import { makeRedactor } from './pipeline/sanitizer.js'
 import { Scheduler } from './pipeline/scheduler.js'
 import { renderHotMemory, requestWithMemory } from './read-path/prompt-section.js'
 import { registerTools } from './read-path/tools.js'
+import { registerWebRoutes } from './web/routes.js'
 
 export { Config } from './config.js'
 export const name = 'dsh-plugin-codex-memory'
@@ -63,5 +64,6 @@ export async function apply(ctx: Context, rawConfig: unknown): Promise<void> {
     }
   })
   registerTools(ctx, deps, scheduler)
+  registerWebRoutes(ctx, deps, scheduler)
   if (config.debug) console.info('[codex-memory] active')
 }

@@ -27,7 +27,11 @@ async function probe(ctx) {
     }
     throw new Error(label + ' was not observed.')
   }
-  await waitFor('Memory tool registration', () => ctx.tools.schemas().some(tool => tool.name === 'memory_remember'))
+  await waitFor('Memory tool registration', () => {
+    try {
+      return Boolean(ctx.tools.get?.('memory_remember')) || Boolean(ctx.tools.schemas?.().some(tool => tool.name === 'memory_remember'))
+    } catch { return false }
+  })
   assert.ok(ctx.storageDomain.get('codex_memory_state'))
   const start = async suffix => (await ctx.agents.create({
     sessionId: 'session-memory-probe-' + suffix, meta: { cwd: process.cwd() },
