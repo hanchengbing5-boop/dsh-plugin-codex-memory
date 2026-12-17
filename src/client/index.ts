@@ -99,6 +99,9 @@ interface OverviewPayload {
     scope: 'global' | 'workspace' | 'both'
     memoryDir: string
     summaryMaxTokens: number
+    dynamicRecallMaxTokens?: number
+    dynamicRecallLimit?: number
+    pinSessionSummary?: boolean
     idleDelayMs: number
     minTurnsToExtract: number
     consolidateThreshold: number
@@ -229,6 +232,8 @@ const zh: Record<string, string> = {
   thresholdLabel: '条整合',
   cooldownLabel: '冷却',
   routeFollow: '跟随会话路由',
+  dynamicRecallLabel: '动态召回',
+  cachePinOn: '缓存锁定',
 }
 
 const en: Record<string, string> = {
@@ -317,6 +322,8 @@ const en: Record<string, string> = {
   thresholdLabel: 'batch',
   cooldownLabel: 'cooldown',
   routeFollow: 'Follows session route',
+  dynamicRecallLabel: 'Dynamic recall',
+  cachePinOn: 'Cache pinned',
 }
 
 const CSS = `
@@ -1316,6 +1323,14 @@ function createMemoryPanel(t: (k: string) => string) {
                     className: 'dsh-cm-bar-fill',
                     style: { width: budgetPct + '%', background: budgetPct > 90 ? '#d97706' : '#4d6bfe' },
                   }),
+                ),
+                h('div', { className: 'dsh-cm-card-meta' },
+                  overview.mode.dynamicRecallMaxTokens
+                    ? h('span', { className: 'dsh-cm-pill' }, t('dynamicRecallLabel') + ' +' + overview.mode.dynamicRecallMaxTokens + ' ' + t('tokensUnit'))
+                    : null,
+                  overview.mode.pinSessionSummary
+                    ? h('span', { className: 'dsh-cm-pill dsh-cm-pill-ok' }, t('cachePinOn'))
+                    : null,
                 ),
               ),
               // Card 3: Pipeline Schedule

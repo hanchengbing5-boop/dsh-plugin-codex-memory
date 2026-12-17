@@ -21,6 +21,7 @@ export function makeRedactor(enabled: boolean, extra: readonly string[] = []): R
 export function stripInjected(text: string): string {
   return text
     .replace(/<codex_memory_summary\b[^>]*>[\s\S]*?(?:<\/codex_memory_summary\s*>|$)/gi, '')
+    .replace(/<codex_memory_recall\b[^>]*>[\s\S]*?(?:<\/codex_memory_recall\s*>|$)/gi, '')
     .replace(/<(?:agents_md|agents\.md|agent_instructions|project_instructions|system-reminder)\b[^>]*>[\s\S]*?(?:<\/(?:agents_md|agents\.md|agent_instructions|project_instructions|system-reminder)\s*>|$)/gi, '')
     .replace(/(?:^|\n)# AGENTS\.md instructions\b[\s\S]*?(?:<\/INSTRUCTIONS\s*>|$)/gi, '')
 }

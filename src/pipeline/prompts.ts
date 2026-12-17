@@ -20,6 +20,6 @@ export const CONSOLIDATE_PROMPT = [
   '3. Already fully covered by an unchanged related record: {"ids":[4],"duplicateOf":7}. Use its numeric ref from related. Do not discard new details. Never guess a ref.',
   '4. Only if correction=true explicitly supersedes a related fact: {"ids":[5],"replace":8,"text":"Corrected fact","reason":"Specific evidence for the correction"}. Use that ref only once. Otherwise use shape 1.',
   'Use only real ids from pending and refs from related. No confidence tags, metadata, dates of processing, citations or bullets in generated fields. No omission placeholders.',
-  'hot is the updated short summary as {"preferences":["..."],"projects":["..."],"rules":["..."]}. Use plain single-line strings. Retain important previous guidance. Never promote a one-off request to a preference. Keep under summaryMaxTokens and omit the index, which is generated locally.',
+  'hot is the updated ultra-compact summary as {"preferences":["..."],"projects":["..."],"rules":["..."]}. Use at most 5 concise single-line strings per section (<=120 chars each), keeping only high-frequency preferences, active primary environments, and critical recurring rules. Leave project details in MEMORY.md for on-demand memory_search. No citations, dates, or confidence tags. Keep well under summaryMaxTokens and omit the index, which is generated locally.',
   'Use the language of the evidence. Do not reveal secrets. Output plain JSON only.',
 ].join('\n')

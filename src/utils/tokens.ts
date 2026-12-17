@@ -1,4 +1,10 @@
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+const provenanceTag = /\s*\[(?:updated:\s*\d{4}-\d{2}-\d{2}|source:\s*[^\]]+|confidence:\s*(?:high|medium))\]/gi
+
+/** Remove verbose per-line provenance tags that belong in MEMORY.md rather than the hot summary. */
+export function stripProvenanceTags(text: string): string {
+  return text.replace(provenanceTag, '').replace(/[ \t]+$/gm, '')
+}
 
 /** An intentionally conservative, deterministic budget, independent of the active provider. */
 export function estimateTokens(text: string): number {
@@ -19,7 +25,7 @@ export const summarySections = [
 export function limitSummary(markdown: string, budget: number): string {
   const sections = new Map<string, string[]>()
   let current: string | undefined
-  for (const line of markdown.replace(/\r\n/g, '\n').split('\n')) {
+  for (const line of stripProvenanceTags(markdown).replace(/\r\n/g, '\n').split('\n')) {
     const heading = /^##\s+(.+?)\s*$/.exec(line)
     if (heading) current = heading[1]
     else if (current && line.trim()) {

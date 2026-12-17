@@ -13,7 +13,7 @@ import {
   emptyConsolidation, emptySession, errorText, hash, isScope, scopesFor,
   type ScopeId,
 } from '../types.js'
-import { estimateTokens } from '../utils/tokens.js'
+import { estimateTokens, stripProvenanceTags } from '../utils/tokens.js'
 
 export const API_PREFIX = '/dsh-codex-memory'
 const MAX_BODY_BYTES = 64 * 1024
@@ -269,6 +269,8 @@ export function createMemoryApiHandler(
               ? 'Global'
               : cwd ? basename(cwd) || cwd : scope.slice('workspaces/'.length, 'workspaces/'.length + 8)
 
+            const summaryRaw = deps.files.read(scope + '/memory_summary.md')
+            const summaryTokens = summaryRaw ? estimateTokens(stripProvenanceTags(summaryRaw)) : 0
             return {
               id: scope,
               kind: scope === 'global' ? 'global' as const : 'workspace' as const,
@@ -282,7 +284,7 @@ export function createMemoryApiHandler(
               lastError: record.lastError ? deps.redact(record.lastError) : undefined,
               batchLimit: record.batchLimit,
               route: record.route,
-              summaryTokens: summaryFile?.tokens ?? 0,
+              summaryTokens,
               summaryMaxTokens: deps.config.summaryMaxTokens,
               files: {
                 summary: summaryFile,
@@ -339,6 +341,9 @@ export function createMemoryApiHandler(
               scope: deps.config.scope,
               memoryDir: deps.config.memoryDir,
               summaryMaxTokens: deps.config.summaryMaxTokens,
+              dynamicRecallMaxTokens: deps.config.dynamicRecallMaxTokens,
+              dynamicRecallLimit: deps.config.dynamicRecallLimit,
+              pinSessionSummary: deps.config.pinSessionSummary,
               idleDelayMs: deps.config.idleDelayMs,
               minTurnsToExtract: deps.config.minTurnsToExtract,
               consolidateThreshold: deps.config.consolidateThreshold,

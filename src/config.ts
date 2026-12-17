@@ -23,7 +23,10 @@ const modelConfig = z.strictObject({
 const configSchema = z.strictObject({
   memoryDir: z.string().min(1).default('~/.deepseek-harness/memories'),
   scope: z.enum(['global', 'workspace', 'both']).default('both'),
-  summaryMaxTokens: z.number().int().min(300).max(2500).default(2500),
+  summaryMaxTokens: z.number().int().min(200).max(2500).default(900),
+  dynamicRecallMaxTokens: z.number().int().min(0).max(1200).default(350),
+  dynamicRecallLimit: z.number().int().min(0).max(8).default(3),
+  pinSessionSummary: z.boolean().default(true),
   idleDelayMs: z.number().int().min(25).max(3_600_000).default(60_000),
   minTurnsToExtract: z.number().int().min(1).max(20).default(2),
   consolidateThreshold: z.number().int().min(1).max(100).default(3),
@@ -47,7 +50,10 @@ const model = Schema.object({
 export const Config = Schema.object({
   memoryDir: Schema.string().default('~/.deepseek-harness/memories'),
   scope: Schema.union(['global', 'workspace', 'both']).default('both'),
-  summaryMaxTokens: Schema.natural().default(2500),
+  summaryMaxTokens: Schema.natural().default(900),
+  dynamicRecallMaxTokens: Schema.natural().default(350),
+  dynamicRecallLimit: Schema.natural().default(3),
+  pinSessionSummary: Schema.boolean().default(true),
   idleDelayMs: Schema.natural().default(60_000),
   minTurnsToExtract: Schema.natural().default(2),
   consolidateThreshold: Schema.natural().default(3),

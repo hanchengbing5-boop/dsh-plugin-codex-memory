@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { tokenize } from '../read-path/search.js'
 import { markdownLine, type RawBlock } from '../storage/raw-queue.js'
 import { hash, type Redact } from '../types.js'
-import { estimateTokens, limitSummary, summarySections } from '../utils/tokens.js'
+import { estimateTokens, limitSummary, stripProvenanceTags, summarySections } from '../utils/tokens.js'
 import { stripInjected } from './sanitizer.js'
 
 export const maxBatch = 48
@@ -227,9 +227,13 @@ export function materialize(raw: unknown, prepared: ReturnType<typeof prepareBat
     titles.add(name)
   }
   if (!titles.size && selected.size) throw new Error('No topics in incremental result.')
-  const index = [...titles].slice(0, 80).map(name => 'MEMORY.md § ' + name.slice(0, 100))
-  const sections = [hot.preferences, hot.projects, hot.rules, index]
+  const index = [...titles].slice(0, 25).map(name => 'MEMORY.md § ' + name.slice(0, 80))
+  const hotClean = (items: readonly string[], cap: number) => items
+    .map(entry => stripProvenanceTags(safeLine(entry, redact)).slice(0, 200).trim())
+    .filter(Boolean)
+    .slice(0, cap)
+  const sections = [hotClean(hot.preferences, 6), hotClean(hot.projects, 5), hotClean(hot.rules, 6), index]
   const summary = '<!-- version: 1 -->\n' + summarySections.map((heading, i) =>
-    ['## ' + heading, ...sections[i]!.map(entry => '- ' + safeLine(entry, redact))].join('\n')).join('\n\n')
+    ['## ' + heading, ...sections[i]!.map(entry => '- ' + entry)].join('\n')).join('\n\n')
   return { selected, authorized, receipts, candidate: { memory: rendered.join(eol), summary, retired } }
 }

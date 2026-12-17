@@ -9,6 +9,8 @@ import { resolveConfig } from '../src/config.js'
 import { makeRedactor } from '../src/pipeline/sanitizer.js'
 import type { Scheduler } from '../src/pipeline/scheduler.js'
 import { createMemoryApiHandler } from '../src/web/routes.js'
+import { latestUserQuery, renderDynamicRecall, renderHotMemory, requestWithMemory } from '../src/read-path/prompt-section.js'
+import { estimateTokens, stripProvenanceTags } from '../src/utils/tokens.js'
 import { fixture, summary } from './helpers.js'
 
 test('web routes expose overview, file read, search, actions, and enforce security boundaries', async t => {
@@ -66,7 +68,7 @@ test('web routes expose overview, file read, search, actions, and enforce securi
     scopes: Array<{ id: string; files: { memory: { path: string } | null } }>
   }
   assert.equal(overview.mode.scope, 'both')
-  assert.equal(overview.mode.summaryMaxTokens, 2500)
+  assert.equal(overview.mode.summaryMaxTokens, 900)
   assert.equal(overview.totals.manuals, 1)
   assert.equal(overview.totals.summaries, 1)
   assert.equal(overview.totals.rollouts, 1)
@@ -193,4 +195,52 @@ test('built client bundle conforms to DSH __ModuleLoader__ contract and register
   assert.equal(iconEl.type, 'svg')
   assert.equal(iconEl.props.width, 16)
   assert.equal(iconEl.props.height, 16)
+})
+
+test('hot summary strips provenance tags, dynamic recall stays bounded, and memory appends after static system prompt', async t => {
+  const { files } = await fixture(t)
+  const redact = makeRedactor(true, [])
+  const bloated = summary('默认使用中文交流。 [updated: 2026-12-12] [source: rollout_summaries/2026-12-12_long-file-name-abc123.md] [confidence: high]')
+  await files.locked(async () => {
+    await files.commit([
+      { path: 'global/memory_summary.md', text: bloated },
+      {
+        path: 'global/MEMORY.md',
+        text: '# MEMORY.md\n\n## PowerShell Rules\n- Windows .cmd scripts must use GBK(936) and CRLF line endings. [updated: 2026-12-12] [source: rollout_summaries/2026-12-12_a.md] [confidence: high]\n\n## Unrelated\n- Completely unrelated gardening note. [updated: 2026-12-12] [source: rollout_summaries/2026-12-12_b.md] [confidence: high]\n',
+      },
+    ])
+  })
+
+  // 1. Provenance stripped in hot memory
+  const hot = renderHotMemory(files, ['global'], 900, redact)
+  assert.ok(hot.includes('默认使用中文交流'))
+  assert.ok(!hot.includes('[source:'))
+  assert.ok(!hot.includes('[updated:'))
+  assert.ok(estimateTokens(hot) <= 900)
+  assert.equal(stripProvenanceTags('- rule [updated: 2026-12-12] [source: rollout_summaries/a.md] [confidence: high]'), '- rule')
+
+  // 2. Dynamic recall picks relevant MEMORY.md slice within budget
+  const q = latestUserQuery([
+    { role: 'system', content: [{ type: 'text', text: 'Static base prompt.' }] },
+    { role: 'user', content: [{ type: 'text', text: 'How should I encode Windows .cmd scripts with CRLF?' }] },
+  ])
+  assert.match(q, /Windows \.cmd/)
+  const recall = renderDynamicRecall(files, ['global'], q, 350, 3, redact)
+  assert.match(recall, /<codex_memory_recall>/)
+  assert.ok(recall.includes('GBK(936)'))
+  assert.ok(!recall.includes('[source:'))
+  assert.ok(estimateTokens(recall) <= 350)
+
+  // 3. Cache-friendly injection appends AFTER existing system message rather than prepending via request.system
+  const origMessages = [
+    { role: 'system' as const, content: [{ type: 'text' as const, text: 'STATIC_PREFIX' }] },
+    { role: 'user' as const, content: [{ type: 'text' as const, text: 'hello' }] },
+  ]
+  const req = requestWithMemory({ system: undefined, messages: origMessages as never }, hot)
+  assert.equal(req.system, undefined)
+  const sysBlocks = (req.messages as unknown as Array<{ role: string; content: Array<{ text: string }> }>)[0]!.content
+  assert.equal(sysBlocks[0]!.text, 'STATIC_PREFIX')
+  assert.ok(sysBlocks[1]!.text.includes('<codex_memory_summary>'))
+  // Original array must stay unmutated
+  assert.equal(origMessages[0]!.content.length, 1)
 })

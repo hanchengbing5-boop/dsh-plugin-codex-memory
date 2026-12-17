@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-codex-memory",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "Local, scoped two-stage memory for DeepSeek Harness",
