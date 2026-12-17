@@ -81,6 +81,6 @@ export async function apply(ctx: Context, rawConfig: unknown): Promise<void> {
     }
   })
   registerTools(ctx, deps, scheduler)
-  registerWebRoutes(ctx, deps, scheduler)
+  registerWebRoutes(ctx, deps, scheduler, () => { pinnedSummaries.clear() })
   if (config.debug) console.info('[codex-memory] active')
 }

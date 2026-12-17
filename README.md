@@ -13,21 +13,21 @@ DeepSeek Harness 的本地跨会话记忆。新对话先获得短摘要，遇到
 在 **记忆中心** 中可以随时：
 - 查看记忆模式、热层 Token 预算进度、后台萃取/整合策略、各会话萃取游标及异常明细；
 - 跨作用域实时检索 `MEMORY.md`、历史复盘与技能草稿，点击命中条目直接定位高亮对应行；
-- 浏览全局与各工作区的完整 Markdown 文件与 Git 提交日志 / Diff；
+- 浏览全局与各工作区的完整 Markdown 文件与 Git 提交日志 / Diff；查看 `MEMORY.md` 或 `memory_summary.md` 全文时可直接悬停删除任意不合适的记忆条，或点「+ 新增条目」往指定章节原地补充；
 - 一键触发「立即萃取」「立即整合」或手动「记住一条」。
 
 ## 安装与启用
 
-[下载 0.2.3 安装包](https://github.com/hanchengbing5-boop/dsh-plugin-codex-memory/releases/download/v0.2.3/dsh-plugin-codex-memory-0.2.3.tgz) · [MIT 许可证](LICENSE)
+[下载 0.2.4 安装包](https://github.com/hanchengbing5-boop/dsh-plugin-codex-memory/releases/download/v0.2.4/dsh-plugin-codex-memory-0.2.4.tgz) · [MIT 许可证](LICENSE)
 
-**桌面版**打开「插件 → 添加插件」，选择本地安装包，填写 dsh-plugin-codex-memory-0.2.3.tgz 的绝对路径。安装后启用插件并新开会话。桌面版带有指定版本的运行时。先前安装在系统 PATH 上的 dsh 可能是另一版本。
+**桌面版**打开「插件 → 添加插件」，选择本地安装包，填写 dsh-plugin-codex-memory-0.2.4.tgz 的绝对路径。安装后启用插件并新开会话。桌面版带有指定版本的运行时。先前安装在系统 PATH 上的 dsh 可能是另一版本。
 
 **命令行或 Web**使用版本匹配的 dsh，把下面示例中的路径替换成安装包所在路径。
 
 ~~~powershell
 $DshCli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
 & $DshCli --version
-& $DshCli plugin --profile web add 'C:\path\dsh-plugin-codex-memory-0.2.3.tgz'
+& $DshCli plugin --profile web add 'C:\path\dsh-plugin-codex-memory-0.2.4.tgz'
 & $DshCli plugin --profile web list --depth 0
 & $DshCli --profile web --dump-config | Select-String 'codex-memory'
 ~~~

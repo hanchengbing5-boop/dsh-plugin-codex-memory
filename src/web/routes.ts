@@ -18,6 +18,7 @@ import { estimateTokens, stripProvenanceTags } from '../utils/tokens.js'
 export const API_PREFIX = '/dsh-codex-memory'
 const MAX_BODY_BYTES = 64 * 1024
 const READABLE_DOC = /^(?:MEMORY\.md|memory_summary\.md|raw_memories\.md|rollout_summaries\/[a-zA-Z0-9_-]+\.md|skills\/[a-z0-9-]+\/SKILL\.md)$/
+const EDITABLE_DOC = /^(?:MEMORY\.md|memory_summary\.md)$/
 const SEARCH_KINDS = new Set<SearchScope>(['all', 'memory', 'rollouts', 'skills'])
 
 interface WebServerLike {
@@ -176,6 +177,7 @@ export interface MemoryApiOptions {
   enforceHostGate?: boolean
   requestRejection?: (req: IncomingMessage) => number | undefined
   trustedHosts?: () => readonly string[]
+  onManualEdit?: () => void
 }
 
 export function createMemoryApiHandler(
@@ -497,6 +499,156 @@ export function createMemoryApiHandler(
         return
       }
 
+      if (method === 'POST' && subpath === '/entries/delete') {
+        const body = await readJsonBody(req)
+        const relPath = typeof body.path === 'string' ? body.path.trim() : ''
+        const lineNumber = typeof body.line === 'number' ? Math.floor(body.line) : -1
+        const expected = typeof body.expected === 'string' ? body.expected : undefined
+        validateRelative(relPath)
+        const scope = relPath.startsWith('global/')
+          ? 'global'
+          : (/^(workspaces\/[a-f0-9]{24})\//.exec(relPath)?.[1] ?? '')
+        const suffix = scope ? relPath.slice(scope.length + 1) : ''
+        if (!scope || !isScope(scope) || !EDITABLE_DOC.test(suffix)) {
+          sendJson(res, 400, { error: 'Only MEMORY.md and memory_summary.md support inline entry editing.' })
+          return
+        }
+        const updated = await deps.files.locked(async () => {
+          const raw = deps.files.read(relPath)
+          if (!raw) throw Object.assign(new Error('Memory file not found.'), { status: 404 })
+          const eol = raw.includes('\r\n') ? '\r\n' : '\n'
+          const lines = raw.split(/\r?\n/)
+          const idx = lineNumber - 1
+          if (idx < 0 || idx >= lines.length) {
+            throw Object.assign(new Error('Line number is out of range.'), { status: 400 })
+          }
+          const targetLine = lines[idx] ?? ''
+          if (!/^\s*[-*]\s+/.test(targetLine)) {
+            throw Object.assign(new Error('Selected line is not a removable memory bullet.'), { status: 400 })
+          }
+          if (expected !== undefined && deps.redact(targetLine) !== expected && targetLine !== expected) {
+            throw Object.assign(new Error('The file changed before deletion. Refresh and try again.'), { status: 409 })
+          }
+          // Remove the bullet line and any contiguous indented continuation/evidence lines under it.
+          let removeCount = 1
+          while (idx + removeCount < lines.length && /^\s{2,}\S/.test(lines[idx + removeCount] ?? '')) {
+            removeCount++
+          }
+          lines.splice(idx, removeCount)
+          const nextText = lines.join(eol).replace(/(?:\r?\n){3,}/g, eol + eol)
+          await deps.files.commit([{ path: relPath, text: nextText }])
+          const content = deps.redact(nextText)
+          return {
+            path: relPath,
+            scope,
+            removedLines: removeCount,
+            content,
+            lines: content.split(/\r?\n/).length,
+            bytes: Buffer.byteLength(content, 'utf8'),
+            tokens: estimateTokens(content),
+          }
+        })
+        options.onManualEdit?.()
+        sendJson(res, 200, { ok: true, ...updated })
+        return
+      }
+
+      if (method === 'POST' && subpath === '/entries/add') {
+        const body = await readJsonBody(req)
+        const relPath = typeof body.path === 'string' ? body.path.trim() : ''
+        const rawText = typeof body.text === 'string' ? body.text : ''
+        const rawSection = typeof body.section === 'string' ? body.section.trim() : ''
+        validateRelative(relPath)
+        const scope = relPath.startsWith('global/')
+          ? 'global'
+          : (/^(workspaces\/[a-f0-9]{24})\//.exec(relPath)?.[1] ?? '')
+        const suffix = scope ? relPath.slice(scope.length + 1) : ''
+        if (!scope || !isScope(scope) || !EDITABLE_DOC.test(suffix)) {
+          sendJson(res, 400, { error: 'Only MEMORY.md and memory_summary.md support inline entry editing.' })
+          return
+        }
+        const cleanedText = deps.redact(rawText)
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/^\s*[-*]\s+/, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 1200)
+        if (!cleanedText) {
+          sendJson(res, 400, { error: 'Memory entry text is required.' })
+          return
+        }
+        const sectionTitle = rawSection
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/^#{1,6}\s*/, '')
+          .trim()
+          .slice(0, 100)
+        const updated = await deps.files.locked(async () => {
+          const existing = deps.files.read(relPath)
+          const eol = existing.includes('\r\n') ? '\r\n' : '\n'
+          const bullet = '- ' + cleanedText
+          let nextText: string
+          if (suffix === 'memory_summary.md') {
+            const targetSection = sectionTitle || 'User Preferences'
+            const base = existing.trim()
+              ? existing
+              : [
+                  '<!-- version: 1 -->',
+                  '## User Preferences',
+                  '',
+                  '## Active Projects & Environment',
+                  '',
+                  '## Key Rules & Landmines',
+                  '',
+                  '## Memory Index',
+                  '',
+                ].join(eol)
+            const lines = base.split(/\r?\n/)
+            const headingIdx = lines.findIndex(l => l.trim() === '## ' + targetSection)
+            if (headingIdx >= 0) {
+              let insertAt = headingIdx + 1
+              while (insertAt < lines.length && !/^##\s/.test(lines[insertAt] ?? '') && !/^\[Summary truncated/.test(lines[insertAt] ?? '')) {
+                if ((lines[insertAt] ?? '').trim() === '') break
+                insertAt++
+              }
+              lines.splice(insertAt, 0, bullet)
+              nextText = lines.join(eol)
+            } else {
+              nextText = base.trimEnd() + eol + eol + '## ' + targetSection + eol + bullet + eol
+            }
+          } else {
+            const targetSection = sectionTitle || '手动补充'
+            const base = existing.trim() ? existing : '# MEMORY.md' + eol
+            const lines = base.split(/\r?\n/)
+            const headingIdx = lines.findIndex(l => /^#{2,3}\s+/.test(l) && l.replace(/^#{2,3}\s+/, '').trim() === targetSection)
+            if (headingIdx >= 0) {
+              let insertAt = headingIdx + 1
+              while (insertAt < lines.length && !/^#{1,3}\s+/.test(lines[insertAt] ?? '')) {
+                if ((lines[insertAt] ?? '').trim() === '') break
+                insertAt++
+              }
+              lines.splice(insertAt, 0, bullet)
+              nextText = lines.join(eol)
+            } else {
+              nextText = base.trimEnd() + eol + eol + '## ' + targetSection + eol + bullet + eol
+            }
+          }
+          if (!nextText.endsWith(eol)) nextText += eol
+          await deps.files.commit([{ path: relPath, text: nextText }])
+          const content = deps.redact(nextText)
+          return {
+            path: relPath,
+            scope,
+            content,
+            lines: content.split(/\r?\n/).length,
+            bytes: Buffer.byteLength(content, 'utf8'),
+            tokens: estimateTokens(content),
+          }
+        })
+        options.onManualEdit?.()
+        sendJson(res, 200, { ok: true, ...updated })
+        return
+      }
+
       sendJson(res, 404, { error: 'Unknown codex-memory API route.' })
     } catch (error) {
       const status = typeof (error as { status?: number })?.status === 'number'
@@ -507,7 +659,12 @@ export function createMemoryApiHandler(
   }
 }
 
-export function registerWebRoutes(ctx: Context, deps: Phase1Deps, scheduler: Scheduler): void {
+export function registerWebRoutes(
+  ctx: Context,
+  deps: Phase1Deps,
+  scheduler: Scheduler,
+  onManualEdit?: () => void,
+): void {
   ctx.inject(['webServer' as never], (hostCtx) => {
     const webServer = hostCtx.get('webServer' as never) as WebServerLike | undefined
     if (!webServer || typeof webServer.register !== 'function') return
@@ -523,6 +680,7 @@ export function registerWebRoutes(ctx: Context, deps: Phase1Deps, scheduler: Sch
         const connection = hostCtx.get('connection' as never) as ConnectionLike | undefined
         return Array.isArray(connection?.trustedHosts) ? connection.trustedHosts : []
       },
+      onManualEdit,
     })
     hostCtx.effect(() => webServer.register({ kind: 'prefix', path: API_PREFIX, handler }), 'codex-memory.web-routes')
   })

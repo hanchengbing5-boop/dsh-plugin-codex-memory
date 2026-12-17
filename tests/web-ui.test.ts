@@ -244,3 +244,82 @@ test('hot summary strips provenance tags, dynamic recall stays bounded, and memo
   // Original array must stay unmutated
   assert.equal(origMessages[0]!.content.length, 1)
 })
+
+test('inline entry add and delete endpoints update MEMORY.md & memory_summary.md safely and trigger cache invalidation', async t => {
+  const { files, state } = await fixture(t)
+  const config = resolveConfig({ memoryDir: files.root, scope: 'both', enableGitBackup: false })
+  const redact = makeRedactor(true, [])
+  const deps = { files, state, config, redact, model: async () => '{}' }
+
+  await files.locked(async () => {
+    await files.commit([
+      { path: 'global/memory_summary.md', text: summary('旧热层条目') },
+      {
+        path: 'global/MEMORY.md',
+        text: '# MEMORY.md\n\n## Preferences\n- 不合适的旧记忆 [updated: 2026-12-12] [source: rollout_summaries/2026-12-12_a.md] [confidence: high]\n  - Evidence: seq 12\n- 保留的正确记忆 [updated: 2026-12-12] [source: rollout_summaries/2026-12-12_a.md] [confidence: high]\n',
+      },
+    ])
+  })
+
+  let invalidated = 0
+  const fakeCtx = { sessions: { list: () => [] } } as unknown as Context
+  const fakeScheduler = { idle: () => undefined, scan: () => undefined } as unknown as Scheduler
+  const handler = createMemoryApiHandler(fakeCtx, deps, fakeScheduler, {
+    onManualEdit: () => { invalidated++ },
+  })
+  const server = createServer((req, res) => { void handler(req, res) })
+  await new Promise<void>(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+
+  // 1. Delete bullet line 4 (+ its indented Evidence child line 5)
+  const badLine = '- 不合适的旧记忆 [updated: 2026-12-12] [source: rollout_summaries/2026-12-12_a.md] [confidence: high]'
+  const delRes = await fetch(base + '/dsh-codex-memory/entries/delete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'global/MEMORY.md', line: 4, expected: badLine }),
+  })
+  assert.equal(delRes.status, 200)
+  const delData = await delRes.json() as { removedLines: number; content: string }
+  assert.equal(delData.removedLines, 2)
+  assert.ok(!delData.content.includes('不合适的旧记忆'))
+  assert.ok(!delData.content.includes('Evidence: seq 12'))
+  assert.ok(delData.content.includes('保留的正确记忆'))
+  assert.equal(invalidated, 1)
+
+  // 2. Stale expected text triggers 409 conflict
+  const conflictRes = await fetch(base + '/dsh-codex-memory/entries/delete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'global/MEMORY.md', line: 4, expected: badLine }),
+  })
+  assert.equal(conflictRes.status, 409)
+
+  // 3. Inline add to existing section in MEMORY.md + to memory_summary.md
+  const addMemRes = await fetch(base + '/dsh-codex-memory/entries/add', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'global/MEMORY.md', section: 'Preferences', text: '手动新增的遗漏规则' }),
+  })
+  assert.equal(addMemRes.status, 200)
+  const addMem = await addMemRes.json() as { content: string }
+  assert.ok(addMem.content.includes('- 手动新增的遗漏规则'))
+
+  const addSumRes = await fetch(base + '/dsh-codex-memory/entries/add', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'global/memory_summary.md', section: 'Key Rules & Landmines', text: '热层手动红线' }),
+  })
+  assert.equal(addSumRes.status, 200)
+  const addSum = await addSumRes.json() as { content: string }
+  assert.ok(addSum.content.includes('## Key Rules & Landmines\n- 热层手动红线'))
+  assert.equal(invalidated, 3)
+
+  // 4. Reject editing rollout_summaries or .internal files
+  const badPathRes = await fetch(base + '/dsh-codex-memory/entries/add', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'global/raw_memories.md', text: 'nope' }),
+  })
+  assert.equal(badPathRes.status, 400)
+})

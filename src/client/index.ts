@@ -234,6 +234,16 @@ const zh: Record<string, string> = {
   routeFollow: '跟随会话路由',
   dynamicRecallLabel: '动态召回',
   cachePinOn: '缓存锁定',
+  addEntry: '+ 新增条目',
+  addEntryTitle: '直接新增一条记忆到当前文档',
+  addEntryPlaceholder: '输入一条希望立即生效的记忆内容…',
+  addEntrySection: '归属章节',
+  addEntryNewSection: '或输入新章节名（可选）',
+  addEntrySubmit: '写入当前文件',
+  deleteEntry: '删除',
+  entryAdded: '已新增该记忆条目并立即生效',
+  entryDeleted: '已删除该记忆条目',
+  editableHint: '悬停任意记忆条可点击删除',
 }
 
 const en: Record<string, string> = {
@@ -324,6 +334,16 @@ const en: Record<string, string> = {
   routeFollow: 'Follows session route',
   dynamicRecallLabel: 'Dynamic recall',
   cachePinOn: 'Cache pinned',
+  addEntry: '+ Add Entry',
+  addEntryTitle: 'Add a memory entry directly to this document',
+  addEntryPlaceholder: 'Enter a memory rule or fact to add immediately…',
+  addEntrySection: 'Section',
+  addEntryNewSection: 'Or type a new section name (optional)',
+  addEntrySubmit: 'Add to File',
+  deleteEntry: 'Delete',
+  entryAdded: 'Added memory entry',
+  entryDeleted: 'Deleted memory entry',
+  editableHint: 'Hover any bullet line to delete it',
 }
 
 const CSS = `
@@ -753,12 +773,56 @@ const CSS = `
 }
 .dsh-cm-code-line {
   display: flex;
-  padding: 0 14px;
+  align-items: flex-start;
+  padding: 1px 14px;
   white-space: pre-wrap;
   word-break: break-word;
+  gap: 6px;
+}
+.dsh-cm-code-line:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.06));
 }
 .dsh-cm-code-line-hl {
   background: rgba(77, 107, 254, 0.14);
+}
+.dsh-cm-code-text {
+  flex: 1;
+  min-width: 0;
+}
+.dsh-cm-del-btn {
+  flex: none;
+  opacity: 0.25;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #646a73);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 6px;
+  cursor: pointer;
+  transition: opacity 120ms ease, color 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+.dsh-cm-code-line:hover .dsh-cm-del-btn,
+.dsh-cm-del-btn:focus {
+  opacity: 1;
+}
+.dsh-cm-del-btn:hover:not(:disabled) {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+.dsh-cm-del-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.dsh-cm-inline-add {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,0.18));
+  background: rgba(77, 107, 254, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .dsh-cm-ln {
   flex: none;
@@ -1016,6 +1080,12 @@ function createMemoryPanel(t: (k: string) => string) {
     const [rememberText, setRememberText] = React.useState('')
     const [rememberTarget, setRememberTarget] = React.useState('')
 
+    const [addEntryOpen, setAddEntryOpen] = React.useState(false)
+    const [addEntryText, setAddEntryText] = React.useState('')
+    const [addEntrySection, setAddEntrySection] = React.useState('')
+    const [addEntryCustomSection, setAddEntryCustomSection] = React.useState('')
+    const [deletingLine, setDeletingLine] = React.useState<number | null>(null)
+
     const loadOverview = React.useCallback(async (silent = false) => {
       if (!silent) setLoading(true)
       try {
@@ -1188,8 +1258,76 @@ function createMemoryPanel(t: (k: string) => string) {
     const maxTokens = overview?.mode.summaryMaxTokens ?? 2500
     const budgetPct = Math.min(100, Math.round((totalSummaryTokens / Math.max(1, maxTokens)) * 100))
 
-    const renderFileItem = (file: FileEntry | null, label: string, sublabel?: string) => {
-      if (!file) {
+    const isEditableDoc = viewKind === 'file' && /(?:^|\/)(?:MEMORY\.md|memory_summary\.md)$/.test(selectedPath)
+    const isSummaryDoc = viewKind === 'file' && /(?:^|\/)memory_summary\.md$/.test(selectedPath)
+
+    const availableSections = React.useMemo(() => {
+      if (isSummaryDoc) {
+        return ['User Preferences', 'Active Projects & Environment', 'Key Rules & Landmines', 'Memory Index']
+      }
+      const found: string[] = []
+      const text = fileData?.content ?? ''
+      for (const line of text.split(/\r?\n/)) {
+        const m = /^#{2,3}\s+(.+?)\s*$/.exec(line)
+        if (m?.[1] && !found.includes(m[1])) found.push(m[1])
+      }
+      if (!found.length) found.push('手动补充')
+      return found
+    }, [isSummaryDoc, fileData])
+
+    React.useEffect(() => {
+      if (!availableSections.includes(addEntrySection)) {
+        setAddEntrySection(availableSections[0] ?? '')
+      }
+    }, [availableSections, addEntrySection])
+
+    const deleteBulletLine = async (lineNo: number, lineText: string) => {
+      if (!selectedPath || !isEditableDoc) return
+      setDeletingLine(lineNo)
+      try {
+        const updated = await fetchJson<FileContentPayload>('/entries/delete', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path: selectedPath, line: lineNo, expected: lineText }),
+        })
+        setFileData(updated)
+        setHighlightLines(null)
+        setNotice({ text: t('entryDeleted') })
+        void loadOverview(true)
+      } catch (err) {
+        setNotice({ text: err instanceof Error ? err.message : String(err), err: true })
+      } finally {
+        setDeletingLine(null)
+      }
+    }
+
+    const submitInlineAdd = async () => {
+      const text = addEntryText.trim()
+      if (!text || !selectedPath || !isEditableDoc) return
+      const section = (!isSummaryDoc && addEntryCustomSection.trim()) ? addEntryCustomSection.trim() : addEntrySection
+      setBusy(true)
+      try {
+        const updated = await fetchJson<FileContentPayload>('/entries/add', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path: selectedPath, section, text }),
+        })
+        setFileData(updated)
+        setAddEntryText('')
+        setAddEntryCustomSection('')
+        setAddEntryOpen(false)
+        setNotice({ text: t('entryAdded') })
+        void loadOverview(true)
+      } catch (err) {
+        setNotice({ text: err instanceof Error ? err.message : String(err), err: true })
+      } finally {
+        setBusy(false)
+      }
+    }
+
+    const renderFileItem = (file: FileEntry | null, label: string, sublabel?: string, fallbackPath?: string) => {
+      const targetPath = file?.path ?? fallbackPath ?? ''
+      if (!file && !fallbackPath) {
         return h('div', {
           className: 'dsh-cm-file-item',
           style: { opacity: 0.45, cursor: 'default' },
@@ -1198,30 +1336,39 @@ function createMemoryPanel(t: (k: string) => string) {
           h('span', { className: 'dsh-cm-file-meta' }, '—'),
         )
       }
-      const active = viewKind === 'file' && selectedPath === file.path
+      const active = viewKind === 'file' && selectedPath === targetPath
       return h('button', {
-        key: file.path,
+        key: targetPath,
         type: 'button',
         className: 'dsh-cm-file-item' + (active ? ' dsh-cm-file-item-active' : ''),
-        onClick: () => { setViewKind('file'); setSelectedPath(file.path); setHighlightLines(null) },
-        title: file.path,
+        style: file ? undefined : { opacity: 0.72 },
+        onClick: () => { setViewKind('file'); setSelectedPath(targetPath); setHighlightLines(null) },
+        title: targetPath,
       },
         h('span', { className: 'dsh-cm-file-name' }, label + (sublabel ? ' · ' + sublabel : '')),
-        h('span', { className: 'dsh-cm-file-meta' }, file.lines + 'L'),
+        h('span', { className: 'dsh-cm-file-meta' }, file ? file.lines + 'L' : '+'),
       )
     }
 
-    const renderViewerLines = (text: string) => {
+    const renderViewerLines = (text: string, allowDelete = false) => {
       const lines = text.split(/\r?\n/)
       return lines.map((line, index) => {
         const lineNo = index + 1
         const highlighted = highlightLines !== null && lineNo >= highlightLines[0] && lineNo <= highlightLines[1]
+        const canDelete = allowDelete && /^\s*[-*]\s+\S/.test(line)
         return h('div', {
           key: lineNo,
           className: 'dsh-cm-code-line' + (highlighted ? ' dsh-cm-code-line-hl' : ''),
         },
           showLineNumbers ? h('span', { className: 'dsh-cm-ln' }, String(lineNo)) : null,
-          h('span', null, line || ' '),
+          h('span', { className: 'dsh-cm-code-text' }, line || ' '),
+          canDelete ? h('button', {
+            type: 'button',
+            className: 'dsh-cm-del-btn',
+            disabled: deletingLine !== null || busy,
+            title: t('deleteEntry'),
+            onClick: () => { void deleteBulletLine(lineNo, line) },
+          }, deletingLine === lineNo ? '…' : '× ' + t('deleteEntry')) : null,
         )
       })
     }
@@ -1491,8 +1638,8 @@ function createMemoryPanel(t: (k: string) => string) {
                     ),
 
                     h('div', { className: 'dsh-cm-group-title' }, t('coreFiles')),
-                    renderFileItem(currentScope.files.summary, t('summaryDoc'), currentScope.files.summary ? currentScope.files.summary.tokens + 't' : undefined),
-                    renderFileItem(currentScope.files.memory, t('memoryDoc')),
+                    renderFileItem(currentScope.files.summary, t('summaryDoc'), currentScope.files.summary ? currentScope.files.summary.tokens + 't' : undefined, currentScope.id + '/memory_summary.md'),
+                    renderFileItem(currentScope.files.memory, t('memoryDoc'), undefined, currentScope.id + '/MEMORY.md'),
                     renderFileItem(currentScope.files.raw, t('rawDoc')),
 
                     currentScope.files.rollouts.length > 0 ? h(React.Fragment, null,
@@ -1530,10 +1677,17 @@ function createMemoryPanel(t: (k: string) => string) {
                       ? (selectedPath || t('selectFileHint'))
                       : (currentScope?.id ?? '') + ' · ' + (viewKind === 'git-diff' ? t('gitDiff') : t('gitLog')),
                   ),
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
                     viewKind === 'file' && fileData ? h('span', { className: 'dsh-cm-file-meta' },
                       fileData.lines + ' ' + t('linesUnit') + ' · ' + fileData.tokens + ' ' + t('tokensUnit') + ' · ' + fileData.bytes + ' ' + t('bytesUnit'),
                     ) : null,
+                    isEditableDoc ? h('button', {
+                      type: 'button',
+                      className: 'dsh-cm-btn dsh-cm-btn-primary',
+                      style: { height: 24, padding: '0 8px', fontSize: 11 },
+                      disabled: busy,
+                      onClick: () => setAddEntryOpen(prev => !prev),
+                    }, t('addEntry')) : null,
                     h('button', {
                       type: 'button',
                       className: 'dsh-cm-btn',
@@ -1548,12 +1702,60 @@ function createMemoryPanel(t: (k: string) => string) {
                     }, copied ? t('copied') : t('copy')),
                   ),
                 ),
+                isEditableDoc && addEntryOpen ? h('div', { className: 'dsh-cm-inline-add' },
+                  h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('addEntryTitle')),
+                  h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                      h('span', null, t('addEntrySection')),
+                      h('select', {
+                        className: 'dsh-cm-select',
+                        style: { height: 28 },
+                        value: addEntrySection,
+                        onChange: (e: { target: { value: string } }) => setAddEntrySection(e.target.value),
+                      },
+                        ...availableSections.map(sec => h('option', { key: sec, value: sec }, sec)),
+                      ),
+                    ),
+                    !isSummaryDoc ? h('input', {
+                      type: 'text',
+                      className: 'dsh-cm-input',
+                      style: { height: 28, minWidth: 160, flex: '0 1 220px', fontSize: 12 },
+                      value: addEntryCustomSection,
+                      placeholder: t('addEntryNewSection'),
+                      onChange: (e: { target: { value: string } }) => setAddEntryCustomSection(e.target.value),
+                    }) : null,
+                  ),
+                  h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                    h('input', {
+                      type: 'text',
+                      className: 'dsh-cm-input',
+                      style: { height: 30, fontSize: 12 },
+                      value: addEntryText,
+                      placeholder: t('addEntryPlaceholder'),
+                      onChange: (e: { target: { value: string } }) => setAddEntryText(e.target.value),
+                      onKeyDown: (e: { key: string }) => { if (e.key === 'Enter' && addEntryText.trim()) void submitInlineAdd() },
+                    }),
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-cm-btn dsh-cm-btn-primary',
+                      style: { height: 30 },
+                      disabled: busy || !addEntryText.trim(),
+                      onClick: () => { void submitInlineAdd() },
+                    }, t('addEntrySubmit')),
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-cm-btn',
+                      style: { height: 30 },
+                      onClick: () => setAddEntryOpen(false),
+                    }, t('cancel')),
+                  ),
+                ) : null,
                 h('div', { className: 'dsh-cm-viewer-body' },
                   docLoading
                     ? h('div', { className: 'dsh-cm-empty' }, t('loading'))
                     : viewKind === 'file'
-                      ? (fileData ? renderViewerLines(fileData.content) : h('div', { className: 'dsh-cm-empty' }, selectedPath ? t('emptyFile') : t('selectFileHint')))
-                      : renderViewerLines(gitOutput || t('emptyFile')),
+                      ? (fileData ? renderViewerLines(fileData.content, isEditableDoc) : h('div', { className: 'dsh-cm-empty' }, selectedPath ? t('emptyFile') : t('selectFileHint')))
+                      : renderViewerLines(gitOutput || t('emptyFile'), false),
                 ),
               ),
             ),
