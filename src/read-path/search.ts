@@ -71,6 +71,8 @@ export function searchMemory(files: FileStore, scopes: readonly ScopeId[], query
   const normalized = query.trim().slice(0, 180).normalize('NFKC').toLowerCase()
   if (!normalized) throw new Error('Enter a memory search term.')
   const terms = [...new Set(tokenize(normalized))].slice(0, 90)
+  // 至少两个字符的词才是有信息量的：单字（如「的」「什」）命中不代表相关，只用来算分不算召回依据。
+  const informative = terms.filter(term => term.length >= 2)
   const escaped = normalized.replace(/[.*+?^$'()|[\]{}\\]/g, '\\$&')
   const phrase = new RegExp(escaped, 'iu')
   const corpus = documents(files, scopes, kind).flatMap(path => chunks(path, files.read(path)))
@@ -85,6 +87,7 @@ export function searchMemory(files: FileStore, scopes: readonly ScopeId[], query
   })
   const average = Math.max(1, indexed.reduce((sum, item) => sum + item.length, 0) / indexed.length)
   return indexed.map(({ chunk, counts, length }) => {
+    const flat = chunk.text.replace(/\s+/g, ' ').trim()
     let score = phrase.test((chunk.heading + '\n' + chunk.text).normalize('NFKC')) ? 4 : 0
     const normalizedLength = 1.2 * (0.25 + 0.75 * length / average)
     for (const term of terms) {
@@ -95,9 +98,22 @@ export function searchMemory(files: FileStore, scopes: readonly ScopeId[], query
       const tfidf = (1 + Math.log(tf)) * Math.log1p(indexed.length / (df + 1))
       score += bm25 + 0.15 * tfidf
     }
+    // 摘录从命中位置附近开始，而不是永远从段落开头截取；否则长条目里真正的命中行会被截掉。
+    const lower = flat.normalize('NFKC').toLowerCase()
+    let hitAt = -1
+    for (const term of terms) {
+      const index = lower.indexOf(term)
+      if (index >= 0 && (hitAt < 0 || index < hitAt)) hitAt = index
+    }
+    const matchedTerms = informative.filter(term => (counts.get(term) ?? 0) > 0).length
+    let excerpt = flat
+    if (flat.length > 540) {
+      const start = hitAt > 120 ? hitAt - 120 : 0
+      excerpt = (start > 0 ? '…' : '') + flat.slice(start, start + 540)
+    }
     return {
       path: chunk.path, heading: chunk.heading, startLine: chunk.startLine, endLine: chunk.endLine,
-      excerpt: chunk.text.replace(/\s+/g, ' ').slice(0, 540), score,
+      excerpt, score, matchedTerms, informativeTerms: informative.length,
     }
   }).filter(hit => hit.score > 0)
     .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path) || left.startLine - right.startLine)

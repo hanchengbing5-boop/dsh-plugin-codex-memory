@@ -18,16 +18,16 @@ DeepSeek Harness 的本地跨会话记忆。新对话先获得短摘要，遇到
 
 ## 安装与启用
 
-[下载 0.2.4 安装包](https://github.com/hanchengbing5-boop/dsh-plugin-codex-memory/releases/download/v0.2.4/dsh-plugin-codex-memory-0.2.4.tgz) · [MIT 许可证](LICENSE)
+[下载 0.2.5 安装包](https://github.com/hanchengbing5-boop/dsh-plugin-codex-memory/releases/download/v0.2.5/dsh-plugin-codex-memory-0.2.5.tgz) · [MIT 许可证](LICENSE)
 
-**桌面版**打开「插件 → 添加插件」，选择本地安装包，填写 dsh-plugin-codex-memory-0.2.4.tgz 的绝对路径。安装后启用插件并新开会话。桌面版带有指定版本的运行时。先前安装在系统 PATH 上的 dsh 可能是另一版本。
+**桌面版**打开「插件 → 添加插件」，选择本地安装包，填写 dsh-plugin-codex-memory-0.2.5.tgz 的绝对路径。安装后启用插件并新开会话。桌面版带有指定版本的运行时。先前安装在系统 PATH 上的 dsh 可能是另一版本。
 
 **命令行或 Web**使用版本匹配的 dsh，把下面示例中的路径替换成安装包所在路径。
 
 ~~~powershell
 $DshCli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
 & $DshCli --version
-& $DshCli plugin --profile web add 'C:\path\dsh-plugin-codex-memory-0.2.4.tgz'
+& $DshCli plugin --profile web add 'C:\path\dsh-plugin-codex-memory-0.2.5.tgz'
 & $DshCli plugin --profile web list --depth 0
 & $DshCli --profile web --dump-config | Select-String 'codex-memory'
 ~~~

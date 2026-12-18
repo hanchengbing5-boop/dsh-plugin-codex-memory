@@ -14,6 +14,8 @@ const end = '\n</codex_memory_summary>'
 const recallStart = '<codex_memory_recall>\nRelevant MEMORY.md excerpts for the current message:\n'
 const recallEnd = '\n</codex_memory_recall>'
 const MIN_RECALL_SCORE = 1.5
+// 动态摘录里至少要有 35% 的「两个字符以上的词」命中，否则只是回了「的」「什么」这类高频字，不该注入。
+const MIN_INFORMATIVE_COVERAGE = 0.35
 
 export function renderHotMemory(files: FileStore, scopes: readonly ScopeId[], budget: number, redact: Redact): string {
   const summaries = scopes.flatMap(scope => {
@@ -68,7 +70,9 @@ export function renderDynamicRecall(
   } catch {
     return ''
   }
-  const relevant = hits.filter(hit => hit.score >= MIN_RECALL_SCORE)
+  const relevant = hits.filter(hit =>
+    hit.score >= MIN_RECALL_SCORE &&
+    (hit.informativeTerms === 0 || hit.matchedTerms / hit.informativeTerms >= MIN_INFORMATIVE_COVERAGE))
   if (!relevant.length) return ''
   const lines: string[] = []
   const overhead = estimateTokens(recallStart + recallEnd)
@@ -80,11 +84,33 @@ export function renderDynamicRecall(
       .trim()
       .slice(0, 260)
     if (!excerpt) continue
-    const line = '- [' + hit.heading + ' · ' + hit.path + ':' + hit.startLine + '] ' + excerpt
-    const cost = estimateTokens(line + '\n')
-    if (used + cost > budget) break
+    const heading = redact(stripInjected(hit.heading))
+      .replace(/<\/?codex_memory_(?:summary|recall)\b[^>]*>/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim() || '(section)'
+    const prefix = '- [' + heading + ' · ' + hit.path + ':' + hit.startLine + '] '
+    const full = prefix + excerpt
+    const fullCost = estimateTokens(full + '\n')
+    if (used + fullCost <= budget) {
+      lines.push(full)
+      used += fullCost
+      continue
+    }
+    // 这条装不下：先试着把摘要截短到剩余预算能容纳，实在没空间再跳过——不再因此放弃后面的候选。
+    const prefixCost = estimateTokens(prefix + '…\n')
+    const room = budget - used - prefixCost
+    if (room < 16) continue
+    let lo = 0
+    let hi = excerpt.length
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (estimateTokens(excerpt.slice(0, mid)) <= room) lo = mid
+      else hi = mid - 1
+    }
+    if (lo < 16) continue
+    const line = prefix + excerpt.slice(0, lo).trimEnd() + '…'
     lines.push(line)
-    used += cost
+    used += estimateTokens(line + '\n')
   }
   return lines.length ? recallStart + lines.join('\n') + recallEnd : ''
 }

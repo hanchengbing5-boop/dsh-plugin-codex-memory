@@ -245,6 +245,37 @@ test('hot summary strips provenance tags, dynamic recall stays bounded, and memo
   assert.equal(origMessages[0]!.content.length, 1)
 })
 
+test('dynamic recall skips or trims an oversized top hit instead of dropping all recall', async t => {
+  const { files } = await fixture(t)
+  const redact = makeRedactor(true, [])
+  const big = 'dsh-plugin-codex-memory ' + '记忆插件说明文字 '.repeat(80)
+  await files.locked(async () => {
+    await files.commit([
+      { path: 'global/memory_summary.md', text: summary('默认中文。') },
+      {
+        path: 'global/MEMORY.md',
+        text: '# MEMORY.md\n\n## 巨条目\n' + big + '\n\n## 条目\n- 用户提到 dsh-plugin-codex-memory 需要常驻。\n',
+      },
+    ])
+  })
+  const recall = renderDynamicRecall(files, ['global'], 'dsh-plugin-codex-memory', 350, 3, redact)
+  assert.ok(recall.includes('dsh-plugin-codex-memory'), 'recall should not be empty when the first hit exceeds the budget')
+  assert.ok(estimateTokens(recall) <= 350, 'recall must stay within budget')
+})
+
+test('dynamic recall ignores chunks that only match single-character words', async t => {
+  const { files } = await fixture(t)
+  const redact = makeRedactor(true, [])
+  await files.locked(async () => {
+    await files.commit([
+      { path: 'global/memory_summary.md', text: summary('默认中文。') },
+      { path: 'global/MEMORY.md', text: '# MEMORY.md\n\n## 杂项\n- 天 气 如 何 都 记 在 这 里 。\n' },
+    ])
+  })
+  const recall = renderDynamicRecall(files, ['global'], '天气如何', 350, 3, redact)
+  assert.equal(recall, '')
+})
+
 test('inline entry add and delete endpoints update MEMORY.md & memory_summary.md safely and trigger cache invalidation', async t => {
   const { files, state } = await fixture(t)
   const config = resolveConfig({ memoryDir: files.root, scope: 'both', enableGitBackup: false })

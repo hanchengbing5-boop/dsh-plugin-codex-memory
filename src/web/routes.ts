@@ -577,7 +577,7 @@ export function createMemoryApiHandler(
           sendJson(res, 400, { error: 'Memory entry text is required.' })
           return
         }
-        const sectionTitle = rawSection
+        const sectionTitle = deps.redact(rawSection)
           .replace(/[\r\n]+/g, ' ')
           .replace(/^#{1,6}\s*/, '')
           .trim()

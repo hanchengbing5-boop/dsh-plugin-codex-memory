@@ -28,6 +28,19 @@ test('ranks Chinese and English hits and returns an exact heading range within t
   }
 })
 
+test('excerpt centers on the matched term instead of the start of a long section', async test => {
+  const { files } = await fixture(test)
+  const local = scopesFor('workspace', files.root)[0]!
+  const deep = '甲乙丙丁'.repeat(200) + ' UNIQUE_DEEP_TERM_XYZ ' + '戊己庚辛'.repeat(20)
+  await files.locked(() => files.commit([
+    { path: local + '/MEMORY.md', text: '# Manual\n## 长条目\n' + deep + '\n' },
+  ]))
+  const hits = searchMemory(files, [local], 'UNIQUE_DEEP_TERM_XYZ', 'memory', 3)
+  assert.equal(hits.length, 1)
+  assert.ok(hits[0]!.excerpt.includes('UNIQUE_DEEP_TERM_XYZ'), 'excerpt should contain the matched term')
+  assert.ok(hits[0]!.excerpt.length <= 541)
+})
+
 test('does not read through a linked directory', async test => {
   const { files } = await fixture(test)
   await mkdir(join(files.root, 'outside'))
